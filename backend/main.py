@@ -5,28 +5,32 @@ from chat_manager import ChatManager
 
 app = FastAPI(title="Tayyab's AI Assistant API")
 
-# ===== CORS =====
-# Lets your React frontend (running on a different port/domain) talk to this API
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # tighten this to your actual frontend URL before going live
+    allow_origins=["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# ===== ONE SHARED CHAT MANAGER =====
-# In a real multi-user app, you'd create one per logged-in user.
-# For now, one shared assistant for your portfolio demo.
-chat = ChatManager(username="Tayyab")
+# ===== SESSION CACHE =====
+# Keeps one ChatManager per username in memory so we don't reload
+# from MongoDB on every single request.
+chat_sessions = {}
+
+def get_chat(username: str) -> ChatManager:
+    if username not in chat_sessions:
+        chat_sessions[username] = ChatManager(username=username)
+    return chat_sessions[username]
 
 
-# ===== REQUEST/RESPONSE SHAPES =====
+# ===== REQUEST SHAPES =====
 class ChatRequest(BaseModel):
+    username: str
     message: str
 
-
 class ModeRequest(BaseModel):
+    username: str
     mode: str
 
 
@@ -38,8 +42,8 @@ def root():
 
 
 @app.get("/history")
-def get_history():
-    """Return the full saved conversation + current mode."""
+def get_history(username: str):
+    chat = get_chat(username)
     return {
         "mode": chat.mode,
         "messages": chat.messages
@@ -48,10 +52,10 @@ def get_history():
 
 @app.post("/chat")
 def send_message(request: ChatRequest):
-    """Send a user message, get back the AI's reply."""
     if not request.message.strip():
         raise HTTPException(status_code=400, detail="Message cannot be empty")
 
+    chat = get_chat(request.username)
     ai_reply = chat.get_ai_response(request.message)
     return {
         "reply": ai_reply,
@@ -61,19 +65,19 @@ def send_message(request: ChatRequest):
 
 @app.post("/mode")
 def set_mode(request: ModeRequest):
-    """Switch the assistant's personality mode."""
     valid_modes = ["tutor", "casual", "code"]
     if request.mode not in valid_modes:
         raise HTTPException(
             status_code=400,
             detail=f"Invalid mode. Choose from: {', '.join(valid_modes)}"
         )
+    chat = get_chat(request.username)
     chat.set_mode(request.mode)
     return {"mode": chat.mode}
 
 
 @app.delete("/history")
-def clear_history():
-    """Wipe the conversation and start fresh."""
+def clear_history(username: str):
+    chat = get_chat(username)
     chat.clear_history()
     return {"status": "cleared"}
