@@ -5,4 +5,6 @@ __pycache__/
 .venv/
 venv/
 node_modules/
+dist/
+
 "@ | Out-File -FilePath .gitignore -Encoding utf8
